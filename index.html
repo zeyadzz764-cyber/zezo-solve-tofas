@@ -1,111 +1,199 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-<meta charset="utf-8">
+<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SMART ANSWER</title>
+
 <style>
-*{box-sizing:border-box}
-body{
-margin:0;min-height:100vh;display:grid;place-items:center;
-padding:24px;font-family:Tahoma,Arial,sans-serif;
-background:linear-gradient(135deg,#101827,#263b59);color:#f8fafc
+* {
+  box-sizing: border-box;
 }
-.app{
-width:min(100%,560px);padding:28px;border-radius:22px;
-background:#172337;border:1px solid #35465f;
-box-shadow:0 20px 55px #0006
+
+body {
+  margin: 0;
+  padding: 20px;
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: #101323;
+  color: white;
+  font-family: Arial, sans-serif;
 }
-h1{text-align:center}
-.sub{text-align:center;color:#aebdd0}
-label{display:block;margin:16px 0 9px;font-weight:bold}
-textarea{
-width:100%;min-height:130px;border-radius:13px;
-border:1px solid #52647d;background:#0e1828;color:white;
-padding:14px;font:inherit
+
+.container {
+  width: 100%;
+  max-width: 650px;
+  background: #1b2035;
+  padding: 25px;
+  border-radius: 18px;
+  box-shadow: 0 10px 35px #0007;
 }
-.answer{
-min-height:100px;background:#0e1828;border:1px solid #35465f;
-border-radius:13px;padding:14px;line-height:1.8;white-space:pre-wrap
+
+h1 {
+  text-align: center;
+  color: #8c9cff;
 }
-.buttons{display:flex;gap:10px;margin-top:16px}
-button{
-flex:1;border:0;border-radius:12px;padding:14px;
-font:bold 15px Tahoma;cursor:pointer
+
+p {
+  text-align: center;
+  color: #c5c9dc;
 }
-#solve{background:#3b82f6;color:white}
-#copy{background:#24364f;color:white}
-.note{color:#aebdd0;font-size:12px;line-height:1.7}
+
+textarea {
+  width: 100%;
+  height: 130px;
+  padding: 15px;
+  border-radius: 12px;
+  border: 1px solid #505979;
+  background: #11172a;
+  color: white;
+  font-size: 17px;
+  resize: vertical;
+}
+
+button {
+  width: 100%;
+  padding: 14px;
+  margin-top: 12px;
+  border: 0;
+  border-radius: 10px;
+  background: #687cff;
+  color: white;
+  font-size: 17px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #5268f5;
+}
+
+#answer {
+  display: none;
+  margin-top: 20px;
+  padding: 18px;
+  background: #11172a;
+  border-radius: 12px;
+  line-height: 1.9;
+  white-space: pre-wrap;
+}
 </style>
 </head>
+
 <body>
-<main class="app">
-<h1>SMART ANSWER</h1>
-<p class="sub">اسأل الذكاء الاصطناعي واحصل على الإجابة</p>
 
-<label for="question">السؤال</label>
-<textarea id="question" placeholder="اكتب السؤال هنا..."></textarea>
+<div class="container">
 
-<div class="buttons">
-<button id="solve">حل السؤال</button>
-<button id="copy">نسخ الإجابة</button>
+  <h1>SMART ANSWER</h1>
+  <p>اكتب سؤالك واحصل على إجابة فورية</p>
+
+  <textarea id="question"
+    placeholder="اكتب سؤالك هنا..."></textarea>
+
+  <button onclick="solve()">حل السؤال</button>
+
+  <div id="answer"></div>
+
+  <button id="copy" onclick="copyAnswer()"
+    style="display:none">
+    نسخ الإجابة
+  </button>
+
 </div>
 
-<label>الإجابة</label>
-<div id="answer" class="answer">الإجابة هتظهر هنا</div>
-<p class="note">SMART ANSWER AI</p>
-</main>
-
 <script>
-const API_URL = "https://smart-answer-ai.zz764163.workers.dev/";
 
-const question = document.getElementById("question");
-const answer = document.getElementById("answer");
-const solve = document.getElementById("solve");
+function solve() {
 
-solve.addEventListener("click", async () => {
-  if (!question.value.trim()) {
-    answer.textContent = "اكتب السؤال الأول.";
+  const q = document.getElementById("question")
+    .value.trim().toLowerCase();
+
+  const box = document.getElementById("answer");
+  const copy = document.getElementById("copy");
+
+  if (!q) {
+    alert("اكتب السؤال الأول");
     return;
   }
 
-  solve.disabled = true;
-  solve.textContent = "جاري الحل...";
-  answer.textContent = "جاري إرسال السؤال للذكاء الاصطناعي...";
+  let result = "";
 
-  try {
-    const response = await fetch(API_URL, {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({question: question.value})
-    });
+  if (q.includes("عاصمة مصر")) {
+    result = "عاصمة مصر هي القاهرة.";
 
-    const data = await response.json();
+  } else if (q.includes("عاصمة فرنسا")) {
+    result = "عاصمة فرنسا هي باريس.";
 
-    if (!response.ok) {
-      throw new Error(data.error || "حدث خطأ في الاتصال");
+  } else if (q.includes("عاصمة السعودية")) {
+    result = "عاصمة المملكة العربية السعودية هي الرياض.";
+
+  } else if (q.includes("عاصمة اليابان")) {
+    result = "عاصمة اليابان هي طوكيو.";
+
+  } else if (q.includes("عاصمة أمريكا") ||
+             q.includes("عاصمة الولايات المتحدة")) {
+    result = "عاصمة الولايات المتحدة الأمريكية هي واشنطن العاصمة.";
+
+  } else if (q.includes("ناتج") || q.includes("احسب")) {
+
+    const numbers = q.match(/-?\d+(\.\d+)?/g);
+
+    if (numbers && numbers.length >= 2) {
+      const a = Number(numbers[0]);
+      const b = Number(numbers[1]);
+
+      if (q.includes("جمع") || q.includes("+")) {
+        result = "الناتج = " + (a + b);
+
+      } else if (q.includes("طرح") || q.includes("-")) {
+        result = "الناتج = " + (a - b);
+
+      } else if (q.includes("ضرب") || q.includes("*") ||
+                 q.includes("×")) {
+        result = "الناتج = " + (a * b);
+
+      } else if (q.includes("قسمة") || q.includes("/") ||
+                 q.includes("÷")) {
+        result = b === 0
+          ? "لا يمكن القسمة على صفر."
+          : "الناتج = " + (a / b);
+
+      } else {
+        result = "لم أستطع تحديد العملية الحسابية.";
+      }
+    } else {
+      result = "اكتب رقمين وعملية حسابية واضحة.";
     }
 
-    answer.textContent = data.answer || "لم تصل إجابة.";
-  } catch (error) {
-    answer.textContent = "حصل خطأ: " + error.message;
-  } finally {
-    solve.disabled = false;
-    solve.textContent = "حل السؤال";
-  }
-});
+  } else if (q.includes("من أنت") || q.includes("اسمك")) {
+    result = "أنا SMART ANSWER، مساعد بسيط للإجابة عن بعض الأسئلة.";
 
-document.getElementById("copy").addEventListener("click", async () => {
-  try {
-    await navigator.clipboard.writeText(answer.textContent);
-    document.getElementById("copy").textContent = "تم النسخ ✓";
-    setTimeout(() => {
-      document.getElementById("copy").textContent = "نسخ الإجابة";
-    }, 1600);
-  } catch {
-    alert("حدد الإجابة وانسخها يدويًا.");
+  } else if (q.includes("ما هو الذكاء الاصطناعي")) {
+    result = "الذكاء الاصطناعي هو تقنية تمكّن أجهزة الكمبيوتر من تنفيذ مهام مثل فهم اللغة وتحليل البيانات والتعرف على الصور.";
+
+  } else if (q.includes("مرحبا") || q.includes("السلام عليكم")) {
+    result = "أهلاً بيك! اكتب سؤالك وسأحاول مساعدتك.";
+
+  } else {
+    result = "عذراً، السؤال ده مش موجود ضمن المعلومات والعمليات اللي أقدر أجاوب عنها حالياً. هذه نسخة تجريبية محدودة وليست نموذج ذكاء اصطناعي حقيقياً.";
   }
-});
+
+  box.textContent = result;
+  box.style.display = "block";
+  copy.style.display = "block";
+}
+
+function copyAnswer() {
+  const text = document.getElementById("answer").textContent;
+
+  navigator.clipboard.writeText(text)
+    .then(() => alert("تم نسخ الإجابة"))
+    .catch(() => alert("تعذر النسخ، انسخ الإجابة يدوياً."));
+}
+
 </script>
+
 </body>
 </html>
