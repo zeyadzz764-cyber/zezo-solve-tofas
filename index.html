@@ -1,773 +1,284 @@
-<!DOCTYPE html>
-<html lang="ar" dir="rtl">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>الطيبات - فاحص الأكلات الذكي</title>
-    <!-- تحميل خط Cairo العربي -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet">
-    <!-- تحميل Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: {
-                        cairo: ['Cairo', 'sans-serif'],
-                    },
-                    colors: {
-                        olive: {
-                            50: '#f6f8f4',
-                            100: '#e9efe4',
-                            200: '#d3dfc9',
-                            500: '#5c7c44',
-                            600: '#496335',
-                            700: '#394e2a',
-                            800: '#2d3d22',
-                        },
-                        gold: {
-                            100: '#fdf6e3',
-                            400: '#e5b84b',
-                            500: '#d49e2a',
-                            600: '#b5801c',
-                        }
-                    }
-                }
-            }
-        }
-    </script>
-    <style>
-        body {
-            font-family: 'Cairo', sans-serif;
-            background: radial-gradient(circle at top, #fdfbf7 0%, #f3f6ef 100%);
-            min-height: 100vh;
-            overflow-x: hidden;
-        }
+import {useCallback, useEffect, useState} from 'react';
+import {Header} from './components/Header';
+import {CameraScanner} from './components/CameraScanner';
+import {DoctorStage, type CustomDoctorMedia} from './components/DoctorStage';
+import {VerdictDetails} from './components/VerdictDetails';
+import {TayyibatGuide} from './components/TayyibatGuide';
+import {ScanHistory} from './components/ScanHistory';
+import type {DoctorMood, MealAnalysisResult, ScanRecord} from './types/tayyibat';
+import {
+  playDoctorVoice,
+  stopAllDoctorAudio,
+  unlockAudioGesture,
+} from './utils/audioPlayer';
 
-        /* حركات شخصية الطبيب المتحركة */
-        @keyframes breatheIdle {
-            0%, 100% { transform: translateY(0) scale(1); }
-            50% { transform: translateY(-4px) scale(1.015); }
-        }
+const HISTORY_STORAGE_KEY = 'altayyibat_scan_history_v1';
+const CUSTOM_MEDIA_STORAGE_KEY = 'altayyibat_custom_doctor_media_v1';
 
-        @keyframes headNod {
-            0%, 100% { transform: rotate(0deg); }
-            25% { transform: rotate(2.5deg); }
-            75% { transform: rotate(-2.5deg); }
-        }
+export default function App() {
+  const [capturedImage, setCapturedImage] = useState<string | null>(null);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [analysisResult, setAnalysisResult] = useState<MealAnalysisResult | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [audioBlocked, setAudioBlocked] = useState(false);
+  const [triggerCameraSignal, setTriggerCameraSignal] = useState(0);
 
-        @keyframes thinkingSway {
-            0%, 100% { transform: translateX(0) rotate(0deg); }
-            25% { transform: translateX(-6px) rotate(-4deg); }
-            75% { transform: translateX(6px) rotate(4deg); }
-        }
+  const [customMedia, setCustomMedia] = useState<CustomDoctorMedia>(() => {
+    try {
+      const raw = localStorage.getItem(CUSTOM_MEDIA_STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as CustomDoctorMedia) : {};
+    } catch {
+      return {};
+    }
+  });
 
-        @keyframes happyJump {
-            0%, 100% { transform: translateY(0) scale(1); }
-            30% { transform: translateY(-18px) scale(1.06); }
-            50% { transform: translateY(-6px) scale(1.02); }
-            70% { transform: translateY(-12px) scale(1.04); }
-        }
+  const [history, setHistory] = useState<ScanRecord[]>(() => {
+    try {
+      const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as ScanRecord[]) : [];
+    } catch {
+      return [];
+    }
+  });
 
-        @keyframes tiredShake {
-            0%, 100% { transform: translateY(4px) rotate(0deg); }
-            20% { transform: translateY(6px) rotate(-4deg); }
-            40% { transform: translateY(6px) rotate(4deg); }
-            60% { transform: translateY(6px) rotate(-3deg); }
-            80% { transform: translateY(6px) rotate(3deg); }
-        }
+  useEffect(() => {
+    try {
+      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(history.slice(0, 9)));
+    } catch {
+      // Ignore quota errors on localStorage
+    }
+  }, [history]);
 
-        @keyframes sweatDrop {
-            0% { transform: translateY(0) scale(0.8); opacity: 0; }
-            30% { opacity: 1; }
-            100% { transform: translateY(22px) scale(1.1); opacity: 0; }
-        }
+  useEffect(() => {
+    try {
+      localStorage.setItem(CUSTOM_MEDIA_STORAGE_KEY, JSON.stringify(customMedia));
+    } catch {
+      // Ignore quota errors on localStorage
+    }
+  }, [customMedia]);
 
-        @keyframes pulseGlowGreen {
-            0%, 100% { box-shadow: 0 0 0 0 rgba(92, 124, 68, 0.4); }
-            50% { box-shadow: 0 0 25px 8px rgba(92, 124, 68, 0.25); }
-        }
+  const doctorMood: DoctorMood = !analysisResult
+    ? 'idle'
+    : analysisResult.isFood && analysisResult.isTayyibat
+      ? 'happy'
+      : 'angry';
 
-        @keyframes pulseGlowRed {
-            0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.35); }
-            50% { box-shadow: 0 0 25px 8px rgba(220, 38, 38, 0.2); }
-        }
+  const triggerReactionVoice = useCallback(
+    async (mood: 'happy' | 'angry') => {
+      setAudioBlocked(false);
+      const customAudioUrl =
+        mood === 'happy' ? customMedia.happyAudio : customMedia.angryAudio;
+      await playDoctorVoice(mood, {
+        customAudioUrl,
+        onStart: () => setIsSpeaking(true),
+        onEnd: () => setIsSpeaking(false),
+        onBlocked: () => {
+          setIsSpeaking(false);
+          setAudioBlocked(true);
+        },
+      });
+    },
+    [customMedia.angryAudio, customMedia.happyAudio],
+  );
 
-        @keyframes popIn {
-            0% { transform: scale(0.7); opacity: 0; }
-            70% { transform: scale(1.08); opacity: 1; }
-            100% { transform: scale(1); opacity: 1; }
-        }
+  const handleCaptureAndAnalyze = useCallback(
+    async (imageDataUrl: string) => {
+      unlockAudioGesture();
+      stopAllDoctorAudio();
+      setIsSpeaking(false);
+      setAudioBlocked(false);
+      setErrorMessage(null);
+      setAnalysisResult(null);
+      setCapturedImage(imageDataUrl);
+      setIsAnalyzing(true);
 
-        /* تطبيق الحركات حسب الحالة */
-        .state-idle .avatar-body {
-            animation: breatheIdle 3.5s ease-in-out infinite;
-        }
-        .state-idle .avatar-head {
-            transform-origin: 110px 130px;
-            animation: headNod 5s ease-in-out infinite;
+      try {
+        const response = await fetch('/api/analyze-meal', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({imageBase64: imageDataUrl}),
+        });
+
+        const data = (await response.json()) as MealAnalysisResult & {error?: string};
+        if (!response.ok) {
+          throw new Error(data.error || 'تعذر تحليل الأكلة حالياً.');
         }
 
-        .state-loading .avatar-head {
-            transform-origin: 110px 130px;
-            animation: thinkingSway 1.4s ease-in-out infinite;
-        }
+        setAnalysisResult(data);
 
-        .state-allowed .avatar-wrapper {
-            animation: happyJump 0.9s ease-in-out infinite;
-        }
-        .state-allowed .avatar-ring {
-            animation: pulseGlowGreen 2s infinite;
-            border-color: #5c7c44;
-            background: linear-gradient(180deg, #eef6e8 0%, #d8e9cc 100%);
-        }
+        const nextMood: 'happy' | 'angry' =
+          data.isFood && data.isTayyibat ? 'happy' : 'angry';
 
-        .state-forbidden .avatar-head {
-            transform-origin: 110px 130px;
-            animation: tiredShake 1.8s ease-in-out infinite;
-        }
-        .state-forbidden .avatar-ring {
-            animation: pulseGlowRed 2s infinite;
-            border-color: #dc2626;
-            background: linear-gradient(180deg, #fef2f2 0%, #fee2e2 100%);
-        }
+        const newRecord: ScanRecord = {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          timestamp: Date.now(),
+          imageDataUrl,
+          result: data,
+        };
+        setHistory((prev) => [newRecord, ...prev].slice(0, 9));
 
-        .sweat-anim {
-            animation: sweatDrop 1.6s ease-in infinite;
-        }
+        void triggerReactionVoice(nextMood);
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'حدث خطأ أثناء فحص الصورة. حاول مرة أخرى.';
+        setErrorMessage(msg);
+      } finally {
+        setIsAnalyzing(false);
+      }
+    },
+    [triggerReactionVoice],
+  );
 
-        .pop-badge {
-            animation: popIn 0.45s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
-        }
+  const handleReset = useCallback(() => {
+    stopAllDoctorAudio();
+    setIsSpeaking(false);
+    setAudioBlocked(false);
+    setCapturedImage(null);
+    setAnalysisResult(null);
+    setErrorMessage(null);
+  }, []);
 
-        /* قصاصات الاحتفال */
-        .confetti-piece {
-            position: absolute;
-            width: 10px;
-            height: 10px;
-            border-radius: 3px;
-            pointer-events: none;
-            animation: confettiFall 2.2s ease-out forwards;
-        }
+  const handleStartScanFromHeader = useCallback(() => {
+    unlockAudioGesture();
+    const el = document.getElementById('scanner');
+    if (el) {
+      el.scrollIntoView({behavior: 'smooth'});
+    }
+    setTriggerCameraSignal((n) => n + 1);
+  }, []);
 
-        @keyframes confettiFall {
-            0% { transform: translateY(-20px) rotate(0deg) scale(1); opacity: 1; }
-            100% { transform: translateY(220px) rotate(720deg) scale(0.4); opacity: 0; }
-        }
-    </style>
-</head>
-<body class="text-stone-800 flex flex-col items-center justify-between p-4 sm:p-6">
+  const handleReplayMainVoice = useCallback(() => {
+    unlockAudioGesture();
+    if (doctorMood === 'idle') return;
+    void triggerReactionVoice(doctorMood);
+  }, [doctorMood, triggerReactionVoice]);
 
-    <!-- الهيدر العلوي -->
-    <header class="w-full max-w-lg flex flex-col items-center text-center relative pt-2">
-        <!-- زر كتم/تشغيل الصوت -->
-        <button id="soundToggleBtn" onclick="toggleSound()" title="كتم أو تشغيل الصوت"
-            class="absolute left-0 top-2 p-2.5 rounded-full bg-white/90 border border-olive-200 text-olive-700 shadow-sm hover:bg-olive-50 transition active:scale-95">
-            <!-- أيقونة الصوت مفعل -->
-            <svg id="soundOnIcon" xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
-            </svg>
-            <!-- أيقونة الصوت مكتوم -->
-            <svg id="soundOffIcon" xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 hidden text-stone-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-                <line x1="23" y1="9" x2="17" y2="15"></line>
-                <line x1="17" y1="9" x2="23" y2="15"></line>
-            </svg>
-        </button>
+  const handlePlayCommentary = useCallback(() => {
+    unlockAudioGesture();
+    if (!analysisResult) return;
+    const text = `${analysisResult.verdictSummary} ${analysisResult.doctorTip}`.trim();
+    setAudioBlocked(false);
+    void playDoctorVoice('commentary', {
+      text,
+      onStart: () => setIsSpeaking(true),
+      onEnd: () => setIsSpeaking(false),
+      onBlocked: () => {
+        setIsSpeaking(false);
+        setAudioBlocked(true);
+      },
+    });
+  }, [analysisResult]);
 
-        <div class="inline-flex items-center gap-2 bg-olive-100 text-olive-800 px-3.5 py-1 rounded-full text-xs font-bold mb-2 border border-olive-200">
-            <span>🌿</span>
-            <span>نظام الطيبات • د. ضياء العوضي</span>
-        </div>
+  const handleStopVoice = useCallback(() => {
+    stopAllDoctorAudio();
+    setIsSpeaking(false);
+  }, []);
 
-        <h1 class="text-4xl sm:text-5xl font-black text-olive-800 tracking-tight mb-1.5">
-            الطيبات
-        </h1>
-        <p class="text-sm sm:text-base text-stone-600 font-semibold max-w-md">
-            صوّر أكلتك واعرف فوراً هي تبع نظام الطيبات ولا لأ!
-        </p>
-    </header>
+  const handleSelectHistoryRecord = useCallback(
+    (record: ScanRecord) => {
+      unlockAudioGesture();
+      setCapturedImage(record.imageDataUrl);
+      setAnalysisResult(record.result);
+      setErrorMessage(null);
+      const el = document.getElementById('scanner');
+      if (el) el.scrollIntoView({behavior: 'smooth'});
+      const mood: 'happy' | 'angry' =
+        record.result.isFood && record.result.isTayyibat ? 'happy' : 'angry';
+      void triggerReactionVoice(mood);
+    },
+    [triggerReactionVoice],
+  );
 
-    <!-- المحتوى الرئيسي -->
-    <main id="appStateContainer" class="w-full max-w-lg my-4 flex flex-col items-center state-idle">
-        
-        <!-- بطاقة الشخصية التفاعلية -->
-        <div class="w-full bg-white rounded-3xl shadow-xl border border-olive-100 p-5 sm:p-6 flex flex-col items-center relative overflow-hidden">
-            
-            <!-- حاوية قصاصات الاحتفال -->
-            <div id="confettiContainer" class="absolute inset-0 pointer-events-none overflow-hidden"></div>
+  const handleClearHistory = useCallback(() => {
+    setHistory([]);
+    try {
+      localStorage.removeItem(HISTORY_STORAGE_KEY);
+    } catch {
+      // Ignore storage clear errors
+    }
+  }, []);
 
-            <!-- إطار الصورة الرمزية المتحركة للدكتور -->
-            <div class="avatar-wrapper relative mb-4">
-                <div class="avatar-ring w-48 h-48 sm:w-56 sm:h-56 rounded-full border-4 border-olive-200 bg-gradient-to-b from-olive-50 to-gold-100 flex items-end justify-center overflow-hidden shadow-inner transition-colors duration-500">
-                    
-                    <!-- رسم SVG تفاعلي لشخصية الطبيب الحكيم -->
-                    <svg viewBox="0 0 220 220" class="w-full h-full">
-                        <defs>
-                            <linearGradient id="coatGrad" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stop-color="#ffffff"/>
-                                <stop offset="100%" stop-color="#edf2eb"/>
-                            </linearGradient>
-                            <linearGradient id="skinGrad" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stop-color="#f7cfa8"/>
-                                <stop offset="100%" stop-color="#e8b688"/>
-                            </linearGradient>
-                        </defs>
+  return (
+    <div id="top" className="min-h-screen bg-[#FBF9F5] text-[#17211B]">
+      <Header onStartScan={handleStartScanFromHeader} />
 
-                        <!-- الجسم والبالطو الطبي -->
-                        <g class="avatar-body">
-                            <!-- القميص الداخلي الزيتوني -->
-                            <path d="M75 155 L145 155 L155 220 L65 220 Z" fill="#496335"/>
-                            <!-- البالطو الطبي الأبيض -->
-                            <path d="M40 220 C42 175 68 158 92 155 L110 195 L128 155 C152 158 178 175 180 220 Z" fill="url(#coatGrad)" stroke="#d3dfc9" stroke-width="2"/>
-                            <!-- ياقة البالطو -->
-                            <path d="M90 155 L110 195 L82 185 Z" fill="#f8faf7" stroke="#cbd5c0" stroke-width="1.5"/>
-                            <path d="M130 155 L110 195 L138 185 Z" fill="#f8faf7" stroke="#cbd5c0" stroke-width="1.5"/>
-                            <!-- سماعة الطبيب -->
-                            <path d="M84 162 C78 185 88 202 104 202" fill="none" stroke="#394e2a" stroke-width="4" stroke-linecap="round"/>
-                            <path d="M136 162 C142 185 132 202 116 202" fill="none" stroke="#394e2a" stroke-width="4" stroke-linecap="round"/>
-                            <circle cx="110" cy="204" r="7" fill="#d49e2a" stroke="#394e2a" stroke-width="2"/>
-                        </g>
+      <main>
+        {/* Hero + Camera Scanner & Animated Doctor Stage */}
+        <section
+          id="scanner"
+          className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-8 sm:pt-12 pb-12"
+        >
+          <div className="max-w-3xl mb-8">
+            <p className="text-xs sm:text-sm font-semibold text-[#1B6B46]">
+              نظام الطيبات الغذائي · فحص فوري بالكاميرا
+            </p>
+            <h1 className="font-editorial mt-2 text-4xl sm:text-5xl font-bold text-[#17211B] leading-[1.18] [text-wrap:balance]">
+              صوّر أكلتك واعرف رأي دكتور ضياء فوراً
+            </h1>
+            <p className="mt-3 text-base sm:text-lg text-[#4E5D53] leading-relaxed max-w-2xl">
+              وجّه الكاميرا نحو طبقك لنخبرك هل الوجبة تبع نظام الطيبات أم مخالفة، مع رد فعل دكتور ضياء العوضي بالصوت والصورة المتحركة.
+            </p>
+          </div>
 
-                        <!-- الرأس والملامح المتغيرة -->
-                        <g class="avatar-head">
-                            <!-- الرقبة -->
-                            <rect x="97" y="132" width="26" height="28" rx="10" fill="#e2ae7f"/>
-                            
-                            <!-- الأذنان -->
-                            <circle cx="64" cy="96" r="10" fill="#eab88a"/>
-                            <circle cx="156" cy="96" r="10" fill="#eab88a"/>
-
-                            <!-- الوجه -->
-                            <path d="M66 78 C66 44 154 44 154 78 L152 112 C152 138 132 150 110 150 C88 150 68 138 68 112 Z" fill="url(#skinGrad)"/>
-
-                            <!-- الشعر الخفيف الجانبي والعلوي -->
-                            <path d="M65 82 C62 55 82 38 110 38 C138 38 158 55 155 82 C152 66 142 54 110 54 C78 54 68 66 65 82 Z" fill="#6b7280"/>
-                            <path d="M95 42 Q110 34 125 42" fill="none" stroke="#9ca3af" stroke-width="2" stroke-linecap="round"/>
-
-                            <!-- اللحية الخفيفة المهذبة -->
-                            <path d="M68 106 C68 136 88 151 110 151 C132 151 152 136 152 106 C148 124 134 136 110 136 C86 136 72 124 68 106 Z" fill="#6b7280" opacity="0.88"/>
-                            <!-- الشارب -->
-                            <path d="M90 118 Q110 111 130 118 Q124 124 110 121 Q96 124 90 118 Z" fill="#525866"/>
-
-                            <!-- ========== تعابير الحالة 1: الانتظار (Idle) ========== -->
-                            <g id="face-idle">
-                                <!-- الحواجب -->
-                                <path d="M80 76 Q92 71 102 75" fill="none" stroke="#4b5563" stroke-width="3" stroke-linecap="round"/>
-                                <path d="M118 75 Q128 71 140 76" fill="none" stroke="#4b5563" stroke-width="3" stroke-linecap="round"/>
-                                <!-- العيون -->
-                                <circle cx="91" cy="88" r="4.5" fill="#1f2937"/>
-                                <circle cx="92.5" cy="86.5" r="1.5" fill="#ffffff"/>
-                                <circle cx="129" cy="88" r="4.5" fill="#1f2937"/>
-                                <circle cx="130.5" cy="86.5" r="1.5" fill="#ffffff"/>
-                                <!-- ابتسامة هادئة -->
-                                <path d="M97 125 Q110 134 123 125" fill="none" stroke="#7c2d12" stroke-width="3" stroke-linecap="round"/>
-                            </g>
-
-                            <!-- ========== تعابير الحالة 2: جاري الفحص (Loading) ========== -->
-                            <g id="face-loading" class="hidden">
-                                <!-- حاجب مرفوع وحاجب منخفض (تفكير) -->
-                                <path d="M79 72 Q91 65 102 73" fill="none" stroke="#4b5563" stroke-width="3" stroke-linecap="round"/>
-                                <path d="M118 77 Q129 75 140 78" fill="none" stroke="#4b5563" stroke-width="3" stroke-linecap="round"/>
-                                <!-- عيون تنظر للأعلى بتفكير -->
-                                <circle cx="91" cy="85" r="4.5" fill="#1f2937"/>
-                                <circle cx="129" cy="85" r="4.5" fill="#1f2937"/>
-                                <!-- فم متأمل -->
-                                <path d="M101 127 Q110 124 119 128" fill="none" stroke="#7c2d12" stroke-width="3" stroke-linecap="round"/>
-                            </g>
-
-                            <!-- ========== تعابير الحالة 3: فرحان جداً (Allowed) ========== -->
-                            <g id="face-allowed" class="hidden">
-                                <!-- حواجب مرفوعة بسعادة -->
-                                <path d="M78 71 Q91 62 103 71" fill="none" stroke="#394e2a" stroke-width="3.5" stroke-linecap="round"/>
-                                <path d="M117 71 Q129 62 142 71" fill="none" stroke="#394e2a" stroke-width="3.5" stroke-linecap="round"/>
-                                <!-- عيون ضاحكة على شكل قوس -->
-                                <path d="M82 89 Q91 79 100 89" fill="none" stroke="#1f2937" stroke-width="3.5" stroke-linecap="round"/>
-                                <path d="M120 89 Q129 79 138 89" fill="none" stroke="#1f2937" stroke-width="3.5" stroke-linecap="round"/>
-                                <!-- خدود وردية -->
-                                <ellipse cx="80" cy="102" rx="7" ry="4" fill="#f87171" opacity="0.45"/>
-                                <ellipse cx="140" cy="102" rx="7" ry="4" fill="#f87171" opacity="0.45"/>
-                                <!-- ضحكة عريضة مفتوحة -->
-                                <path d="M93 123 Q110 143 127 123 Z" fill="#991b1b" stroke="#7f1d1d" stroke-width="2"/>
-                                <path d="M97 124 Q110 128 123 124" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round"/>
-                            </g>
-
-                            <!-- ========== تعابير الحالة 4: متعب ومرهق (Forbidden) ========== -->
-                            <g id="face-forbidden" class="hidden">
-                                <!-- حواجب حزينة مائلة -->
-                                <path d="M79 79 Q91 73 103 69" fill="none" stroke="#7f1d1d" stroke-width="3" stroke-linecap="round"/>
-                                <path d="M117 69 Q129 73 141 79" fill="none" stroke="#7f1d1d" stroke-width="3" stroke-linecap="round"/>
-                                <!-- عيون ذابلة نصف مغلقة -->
-                                <path d="M82 88 Q91 93 100 88" fill="none" stroke="#1f2937" stroke-width="3" stroke-linecap="round"/>
-                                <path d="M83 84 L99 87" stroke="#9ca3af" stroke-width="2"/>
-                                <path d="M120 88 Q129 93 138 88" fill="none" stroke="#1f2937" stroke-width="3" stroke-linecap="round"/>
-                                <path d="M121 87 L137 84" stroke="#9ca3af" stroke-width="2"/>
-                                <!-- هالات تعب تحت العين -->
-                                <path d="M84 95 Q91 98 98 95" fill="none" stroke="#9333ea" stroke-width="1.5" opacity="0.5"/>
-                                <path d="M122 95 Q129 98 136 95" fill="none" stroke="#9333ea" stroke-width="1.5" opacity="0.5"/>
-                                <!-- فم متعب وحزين -->
-                                <path d="M96 132 Q110 121 124 132" fill="none" stroke="#7f1d1d" stroke-width="3" stroke-linecap="round"/>
-                                <!-- قطرات عرق متحركة -->
-                                <path class="sweat-anim" d="M150 66 C150 66 155 74 155 78 C155 81 152.5 83 150 83 C147.5 83 145 81 145 78 C145 74 150 66 150 66 Z" fill="#38bdf8"/>
-                            </g>
-
-                            <!-- الأنف -->
-                            <path d="M110 88 L106 105 Q110 108 114 105" fill="none" stroke="#c98e5b" stroke-width="2.5" stroke-linecap="round"/>
-
-                            <!-- النظارة الطبية الأنيقة -->
-                            <g stroke="#2d3d22" stroke-width="2.8" fill="rgba(255,255,255,0.18)">
-                                <rect x="74" y="78" width="32" height="22" rx="7"/>
-                                <rect x="114" y="78" width="32" height="22" rx="7"/>
-                                <line x1="106" y1="88" x2="114" y2="88"/>
-                                <line x1="66" y1="86" x2="74" y2="86"/>
-                                <line x1="146" y1="86" x2="154" y2="86"/>
-                            </g>
-                        </g>
-                    </svg>
-                </div>
-
-                <!-- شارة الحالة العائمة فوق الصورة -->
-                <div id="statusEmojiBadge" class="absolute -bottom-2 left-1/2 -translate-x-1/2 bg-white border-2 border-olive-200 px-3.5 py-1 rounded-full shadow-md text-lg font-bold flex items-center gap-1.5 whitespace-nowrap">
-                    <span>👨‍⚕️</span>
-                    <span class="text-xs text-olive-800">جاهز للفحص</span>
-                </div>
+          <div className="grid gap-6 lg:grid-cols-12 items-stretch">
+            <div className="lg:col-span-7">
+              <CameraScanner
+                capturedImage={capturedImage}
+                isAnalyzing={isAnalyzing}
+                errorMessage={errorMessage}
+                triggerCameraSignal={triggerCameraSignal}
+                onCaptureAndAnalyze={handleCaptureAndAnalyze}
+                onReset={handleReset}
+              />
             </div>
 
-            <!-- فقاعة الكلام / النتيجة -->
-            <div id="speechBubble" class="w-full mt-3 rounded-2xl p-4 text-center transition-all duration-300 bg-olive-50 border border-olive-200">
-                <!-- العبارة الرئيسية -->
-                <div id="mainReactionText" class="text-xl sm:text-2xl font-black text-olive-800 leading-snug">
-                    ورّيني بتاكل إيه يا بطل..
-                </div>
-                
-                <!-- اسم الأكلة المكتشفة -->
-                <div id="detectedFoodBadge" class="hidden mt-2 inline-block px-3 py-1 rounded-full text-xs font-bold bg-white/80 text-stone-700 border border-stone-200">
-                </div>
-
-                <!-- شرح السبب -->
-                <p id="reasonText" class="text-sm text-stone-600 mt-2 font-medium leading-relaxed">
-                    صوّر أي وجبة أو مشروب وهقولك فوراً مسموح في الطيبات ولا بيتعب المعدة.
-                </p>
+            <div className="lg:col-span-5">
+              <DoctorStage
+                mood={doctorMood}
+                isAnalyzing={isAnalyzing}
+                isSpeaking={isSpeaking}
+                audioBlocked={audioBlocked}
+                result={analysisResult}
+                customMedia={customMedia}
+                onUpdateCustomMedia={setCustomMedia}
+                onReplayMainVoice={handleReplayMainVoice}
+                onPlayCommentary={handlePlayCommentary}
+                onStopVoice={handleStopVoice}
+              />
             </div>
+          </div>
 
-            <!-- معاينة الصورة المرفوعة (تظهر عند اختيار صورة) -->
-            <div id="imagePreviewWrapper" class="hidden w-full mt-4 relative rounded-2xl overflow-hidden border-2 border-olive-200 bg-stone-100 shadow-sm">
-                <img id="imagePreview" src="" alt="معاينة الأكلة" class="w-full h-44 object-cover">
-                <button onclick="resetApp()" class="absolute top-2 left-2 bg-black/60 hover:bg-black/80 text-white text-xs font-bold px-3 py-1.5 rounded-full backdrop-blur-sm transition">
-                    ✕ مسح الصورة
-                </button>
-            </div>
+          <VerdictDetails result={analysisResult} />
+        </section>
 
+        <TayyibatGuide />
+
+        <ScanHistory
+          records={history}
+          onSelectRecord={handleSelectHistoryRecord}
+          onClearHistory={handleClearHistory}
+        />
+      </main>
+
+      <footer
+        id="about"
+        className="border-t border-[#17211B]/10 bg-[#F3EFE6]/60 py-10 px-4 sm:px-6 lg:px-8"
+      >
+        <div className="mx-auto flex max-w-7xl flex-col gap-4 sm:flex-row sm:items-center sm:justify-between text-xs sm:text-sm text-[#4E5D53]">
+          <div>
+            <span className="font-editorial text-lg font-bold text-[#14452F] ml-3">
+              الطيبات
+            </span>
+            <span>فاحص الوجبات بالكاميرا وفق قواعد نظام الطيبات.</span>
+          </div>
+          <p className="max-w-xl leading-relaxed">
+            تنبيه صحي: هذا التطبيق أداة مساعدة وتوعوية سريعة ولا يغني عن استشارة طبيبك المعالج، خاصة لأصحاب الأمراض المزمنة.
+          </p>
         </div>
-
-        <!-- أزرار التحكم والتجربة -->
-        <div class="w-full mt-5 flex flex-col gap-3">
-            
-            <!-- الزر الرئيسي الكبير: صوّر الأكلة -->
-            <input type="file" id="foodCameraInput" accept="image/*" capture="environment" class="hidden" onchange="handleImageUpload(event)">
-            <button id="captureBtn" onclick="document.getElementById('foodCameraInput').click()"
-                class="w-full py-4 px-6 rounded-2xl bg-gradient-to-l from-olive-600 to-olive-500 hover:from-olive-700 hover:to-olive-600 text-white font-black text-xl shadow-lg shadow-olive-600/25 flex items-center justify-center gap-3 transition transform active:scale-98 cursor-pointer">
-                <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
-                    <circle cx="12" cy="13" r="4"></circle>
-                </svg>
-                <span>صوّر الأكلة</span>
-            </button>
-
-            <!-- خيار رفع صورة من الاستوديو بدون إجبار الكاميرا -->
-            <input type="file" id="foodGalleryInput" accept="image/*" class="hidden" onchange="handleImageUpload(event)">
-            <button onclick="document.getElementById('foodGalleryInput').click()"
-                class="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-olive-50 text-olive-700 font-bold text-sm border border-olive-200 shadow-sm flex items-center justify-center gap-2 transition active:scale-98">
-                <span>🖼️ أو اختر صورة من المعرض</span>
-            </button>
-
-            <!-- أزرار التجربة السريعة الفورية -->
-            <div class="mt-2 pt-3 border-t border-olive-200/70">
-                <p class="text-xs font-bold text-stone-500 text-center mb-2.5">⚡ تجربة سريعة بضغطة واحدة:</p>
-                <div class="grid grid-cols-2 gap-2.5">
-                    <button onclick="simulateQuickTest('allowed')"
-                        class="py-2.5 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition active:scale-95 shadow-sm">
-                        <span>🍎</span>
-                        <span>جرب: طبق فاكهة وتمر</span>
-                    </button>
-                    <button onclick="simulateQuickTest('forbidden')"
-                        class="py-2.5 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition active:scale-95 shadow-sm">
-                        <span>🍗</span>
-                        <span>جرب: طبق فراخ مشوية</span>
-                    </button>
-                </div>
-            </div>
-
-        </div>
-    </main>
-
-    <!-- تذييل مختصر لقواعد الطيبات -->
-    <footer class="w-full max-w-lg text-center mt-2 pb-2">
-        <div class="bg-white/70 rounded-2xl p-3 border border-olive-100 text-xs text-stone-500 leading-relaxed">
-            <span class="font-bold text-olive-700">قاعدة الطيبات:</span>
-            المسموح (الفواكه، التمر، العسل، البطاطس، الأرز، الخبز، الأسماك، السمن البلدي، المكسرات) •
-            الممنوع (الفراخ، اللحوم، الألبان والجبن، البيض، البقوليات).
-        </div>
-    </footer>
-
-    <script>
-        // إعدادات الصوت التفاعلي باستخدام Web Audio API
-        let isMuted = false;
-        let audioCtx = null;
-
-        function initAudio() {
-            if (!audioCtx) {
-                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-            }
-            if (audioCtx.state === 'suspended') {
-                audioCtx.resume();
-            }
-        }
-
-        function toggleSound() {
-            isMuted = !isMuted;
-            document.getElementById('soundOnIcon').classList.toggle('hidden', isMuted);
-            document.getElementById('soundOffIcon').classList.toggle('hidden', !isMuted);
-        }
-
-        // نغمة احتفالية مبهجة عند قبول الأكلة
-        function playHappySound() {
-            if (isMuted) return;
-            try {
-                initAudio();
-                const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
-                notes.forEach((freq, idx) => {
-                    const osc = audioCtx.createOscillator();
-                    const gain = audioCtx.createGain();
-                    osc.type = 'triangle';
-                    osc.frequency.setValueAtTime(freq, audioCtx.currentTime + idx * 0.1);
-                    
-                    gain.gain.setValueAtTime(0.01, audioCtx.currentTime + idx * 0.1);
-                    gain.gain.exponentialRampToValueAtTime(0.22, audioCtx.currentTime + idx * 0.1 + 0.04);
-                    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + idx * 0.1 + 0.45);
-                    
-                    osc.connect(gain);
-                    gain.connect(audioCtx.destination);
-                    osc.start(audioCtx.currentTime + idx * 0.1);
-                    osc.stop(audioCtx.currentTime + idx * 0.1 + 0.45);
-                });
-            } catch (e) {
-                console.warn("Audio playback skipped:", e);
-            }
-        }
-
-        // نغمة حزينة/تحذيرية عند رفض الأكلة
-        function playSadSound() {
-            if (isMuted) return;
-            try {
-                initAudio();
-                const notes = [392.00, 369.99, 349.23, 293.66]; // G4, F#4, F4, D4
-                notes.forEach((freq, idx) => {
-                    const osc = audioCtx.createOscillator();
-                    const gain = audioCtx.createGain();
-                    osc.type = 'sawtooth';
-                    osc.frequency.setValueAtTime(freq, audioCtx.currentTime + idx * 0.18);
-                    
-                    gain.gain.setValueAtTime(0.01, audioCtx.currentTime + idx * 0.18);
-                    gain.gain.exponentialRampToValueAtTime(0.12, audioCtx.currentTime + idx * 0.18 + 0.05);
-                    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + idx * 0.18 + 0.5);
-                    
-                    osc.connect(gain);
-                    gain.connect(audioCtx.destination);
-                    osc.start(audioCtx.currentTime + idx * 0.18);
-                    osc.stop(audioCtx.currentTime + idx * 0.18 + 0.5);
-                });
-            } catch (e) {
-                console.warn("Audio playback skipped:", e);
-            }
-        }
-
-        // إطلاق قصاصات الاحتفال الملونة
-        function triggerConfetti() {
-            const container = document.getElementById('confettiContainer');
-            container.innerHTML = '';
-            const colors = ['#5c7c44', '#d49e2a', '#10b981', '#f59e0b', '#84cc16'];
-            for (let i = 0; i < 32; i++) {
-                const piece = document.createElement('div');
-                piece.className = 'confetti-piece';
-                piece.style.left = Math.random() * 100 + '%';
-                piece.style.top = (Math.random() * 20) + '%';
-                piece.style.backgroundColor = colors[Math.floor(Math.random() * colors.length)];
-                piece.style.animationDelay = (Math.random() * 0.4) + 's';
-                container.appendChild(piece);
-            }
-        }
-
-        // تحديث واجهة المستخدم وحالة الشخصية
-        function setDoctorState(state, data = {}) {
-            const container = document.getElementById('appStateContainer');
-            const faceIdle = document.getElementById('face-idle');
-            const faceLoading = document.getElementById('face-loading');
-            const faceAllowed = document.getElementById('face-allowed');
-            const faceForbidden = document.getElementById('face-forbidden');
-            const statusBadge = document.getElementById('statusEmojiBadge');
-            const speechBubble = document.getElementById('speechBubble');
-            const mainText = document.getElementById('mainReactionText');
-            const foodBadge = document.getElementById('detectedFoodBadge');
-            const reasonText = document.getElementById('reasonText');
-
-            // إزالة جميع كلاسات الحالة السابقة
-            container.classList.remove('state-idle', 'state-loading', 'state-allowed', 'state-forbidden');
-            faceIdle.classList.add('hidden');
-            faceLoading.classList.add('hidden');
-            faceAllowed.classList.add('hidden');
-            faceForbidden.classList.add('hidden');
-            foodBadge.classList.add('hidden');
-            mainText.classList.remove('pop-badge');
-
-            // إعادة تفعيل الأنيميشن للنص
-            void mainText.offsetWidth;
-
-            if (state === 'idle') {
-                container.classList.add('state-idle');
-                faceIdle.classList.remove('hidden');
-                statusBadge.className = 'absolute -bottom-2 left-1/2 -translate-x-1/2 bg-white border-2 border-olive-200 px-3.5 py-1 rounded-full shadow-md text-lg font-bold flex items-center gap-1.5 whitespace-nowrap';
-                statusBadge.innerHTML = '<span>👨‍⚕️</span><span class="text-xs text-olive-800">جاهز للفحص</span>';
-                
-                speechBubble.className = 'w-full mt-3 rounded-2xl p-4 text-center transition-all duration-300 bg-olive-50 border border-olive-200';
-                mainText.className = 'text-xl sm:text-2xl font-black text-olive-800 leading-snug';
-                mainText.textContent = 'ورّيني بتاكل إيه يا بطل..';
-                reasonText.className = 'text-sm text-stone-600 mt-2 font-medium leading-relaxed';
-                reasonText.textContent = 'صوّر أي وجبة أو مشروب وهقولك فوراً مسموح في الطيبات ولا بيتعب المعدة.';
-            } 
-            else if (state === 'loading') {
-                container.classList.add('state-loading');
-                faceLoading.classList.remove('hidden');
-                statusBadge.className = 'absolute -bottom-2 left-1/2 -translate-x-1/2 bg-gold-100 border-2 border-gold-400 px-3.5 py-1 rounded-full shadow-md text-lg font-bold flex items-center gap-1.5 whitespace-nowrap';
-                statusBadge.innerHTML = '<span class="animate-spin">🔍</span><span class="text-xs text-gold-600">جاري الفحص...</span>';
-
-                speechBubble.className = 'w-full mt-3 rounded-2xl p-4 text-center transition-all duration-300 bg-gold-100/70 border border-gold-400/50';
-                mainText.className = 'text-lg sm:text-xl font-black text-gold-600 leading-snug animate-pulse';
-                mainText.textContent = 'بنشوف الأكلة دي تبع الطيبات ولا لأ...';
-                reasonText.className = 'text-xs sm:text-sm text-stone-600 mt-1.5 font-medium';
-                reasonText.textContent = 'لحظات وبنراجع مكونات الطبق بدقة...';
-            } 
-            else if (state === 'allowed') {
-                container.classList.add('state-allowed');
-                faceAllowed.classList.remove('hidden');
-                statusBadge.className = 'absolute -bottom-2 left-1/2 -translate-x-1/2 bg-emerald-600 text-white border-2 border-white px-4 py-1 rounded-full shadow-lg text-lg font-bold flex items-center gap-1.5 whitespace-nowrap';
-                statusBadge.innerHTML = '<span>🎉</span><span class="text-xs">مسموح في الطيبات!</span>';
-
-                speechBubble.className = 'w-full mt-3 rounded-2xl p-5 text-center transition-all duration-300 bg-gradient-to-b from-emerald-50 to-olive-100 border-2 border-emerald-400 shadow-md';
-                mainText.className = 'text-3xl sm:text-4xl font-black text-emerald-700 leading-tight pop-badge drop-shadow-sm';
-                mainText.textContent = 'حبيب دين امي ❤️';
-
-                if (data.foodName) {
-                    foodBadge.textContent = `🍽️ الأكلة: ${data.foodName}`;
-                    foodBadge.className = 'mt-2.5 inline-block px-3.5 py-1 rounded-full text-xs font-extrabold bg-emerald-600 text-white shadow-sm';
-                    foodBadge.classList.remove('hidden');
-                }
-
-                reasonText.className = 'text-sm sm:text-base text-emerald-950 mt-2.5 font-bold leading-relaxed';
-                reasonText.textContent = data.reason || 'أكلة مية مية ومن صميم الطيبات، بالهنا والشفا على معدتك!';
-                
-                triggerConfetti();
-                playHappySound();
-            } 
-            else if (state === 'forbidden') {
-                container.classList.add('state-forbidden');
-                faceForbidden.classList.remove('hidden');
-                statusBadge.className = 'absolute -bottom-2 left-1/2 -translate-x-1/2 bg-rose-600 text-white border-2 border-white px-4 py-1 rounded-full shadow-lg text-lg font-bold flex items-center gap-1.5 whitespace-nowrap';
-                statusBadge.innerHTML = '<span>😫</span><span class="text-xs">ممنوع في النظام!</span>';
-
-                speechBubble.className = 'w-full mt-3 rounded-2xl p-4 sm:p-5 text-center transition-all duration-300 bg-gradient-to-b from-rose-50 to-red-100 border-2 border-rose-400 shadow-md';
-                mainText.className = 'text-xl sm:text-2xl font-black text-rose-700 leading-snug pop-badge';
-                mainText.textContent = 'يا نهار أبيض! دي مش في النظام خالص.. بتتعب المعدة! 🤕';
-
-                if (data.foodName) {
-                    foodBadge.textContent = `🚫 الأكلة: ${data.foodName}`;
-                    foodBadge.className = 'mt-2.5 inline-block px-3.5 py-1 rounded-full text-xs font-extrabold bg-rose-600 text-white shadow-sm';
-                    foodBadge.classList.remove('hidden');
-                }
-
-                reasonText.className = 'text-sm sm:text-base text-rose-950 mt-2.5 font-bold leading-relaxed';
-                reasonText.textContent = data.reason || 'في نظام الطيبات بنمنع الفراخ واللحوم والألبان والبيض والبقوليات عشان نريح الجهاز الهضمي.';
-                
-                playSadSound();
-            }
-        }
-
-        // إعادة تعيين التطبيق للحالة الافتراضية
-        function resetApp() {
-            document.getElementById('imagePreviewWrapper').classList.add('hidden');
-            document.getElementById('imagePreview').src = '';
-            document.getElementById('foodCameraInput').value = '';
-            document.getElementById('foodGalleryInput').value = '';
-            setDoctorState('idle');
-        }
-
-        // محاكاة التجربة السريعة الفورية
-        function simulateQuickTest(type) {
-            initAudio();
-            document.getElementById('imagePreviewWrapper').classList.add('hidden');
-            setDoctorState('loading');
-
-            setTimeout(() => {
-                if (type === 'allowed') {
-                    setDoctorState('allowed', {
-                        foodName: 'طبق فاكهة طازجة وتمر',
-                        reason: 'الفاكهة والتمر من أساسيات الطيبات، سريعة الهضم وبتديك طاقة نظيفة من غير ما تتعب القولون ولا المعدة!'
-                    });
-                } else {
-                    setDoctorState('forbidden', {
-                        foodName: 'طبق فراخ مشوية',
-                        reason: 'الفراخ والدواجن ممنوعة تماماً في نظام الطيبات لأنها تقيلة في الهضم وبتسبب التهابات وتعب للمعدة والقولون.'
-                    });
-                }
-            }, 650);
-        }
-
-        // معالجة رفع الصورة وتحليلها عبر Gemini API
-        async function handleImageUpload(event) {
-            const file = event.target.files?.[0];
-            if (!file) return;
-
-            initAudio();
-
-            // عرض معاينة الصورة
-            const reader = new FileReader();
-            reader.onload = async function(e) {
-                const dataUrl = e.target.result;
-                const previewImg = document.getElementById('imagePreview');
-                previewImg.src = dataUrl;
-                document.getElementById('imagePreviewWrapper').classList.remove('hidden');
-
-                // استخراج البيانات بصيغة Base64 ونوع الملف
-                const base64Data = dataUrl.split(',')[1];
-                const mimeType = file.type || 'image/jpeg';
-
-                setDoctorState('loading');
-                await analyzeFoodWithGemini(base64Data, mimeType);
-            };
-            reader.readAsDataURL(file);
-        }
-
-        // استدعاء Gemini API مع إعادة المحاولة التلقائية (Exponential Backoff)
-        async function fetchWithBackoff(url, options, maxRetries = 4) {
-            let delay = 1000;
-            for (let attempt = 0; attempt <= maxRetries; attempt++) {
-                try {
-                    const response = await fetch(url, options);
-                    if (!response.ok) {
-                        throw new Error(`HTTP error! status: ${response.status}`);
-                    }
-                    return await response.json();
-                } catch (error) {
-                    if (attempt === maxRetries) throw error;
-                    await new Promise(resolve => setTimeout(resolve, delay));
-                    delay *= 2;
-                }
-            }
-        }
-
-        // تحليل الطعام وفق قواعد نظام الطيبات للدكتور ضياء العوضي
-        async function analyzeFoodWithGemini(base64ImageData, mimeType) {
-            const apiKey = "";
-            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
-
-            const systemPrompt = `أنت خبير تغذية متخصص في "نظام الطيبات" للدكتور ضياء العوضي.
-مهمتك فحص الصورة وتحديد نوع الطعام أو الشراب الموجود فيها بدقة، ثم الحكم هل هو مسموح أم ممنوع في نظام الطيبات:
-- الممنوعات الأساسية في نظام الطيبات (allowed = false):
-  1. الفراخ والدواجن بجميع أنواعها (مشوية، مقلية، بانيه، حمام، بط، إلخ).
-  2. اللحوم الحمراء والمصنعة (لحمة، كفتة، كباب، برجر، لانشون، إلخ).
-  3. الألبان ومشتقاتها (حليب، جبن بجميع أنواعها، زبادي، قشطة).
-  4. البيض بجميع أشكاله.
-  5. البقوليات (فول، طعمية/فلافل، عدس، حمص، فاصوليا، لوبيا).
-  6. المعلبات والمقليات بالزيوت المهدرجة والسكريات الصناعية.
-- المسموحات الأساسية في نظام الطيبات (allowed = true):
-  1. الفواكه الطازجة والمجففة والتمر والعسل الطبيعي.
-  2. النشويات الطبيعية (الأرز، البطاطس، البطاطا، الخبز البلدي / القمح الكامل، المكرونة البسيطة بدون ألبان أو لحوم).
-  3. الخضروات الطازجة والمطبوخة بزيت زيتون أو سمن بلدي.
-  4. الأسماك والمأكولات البحرية.
-  5. الدهون الطبيعية (السمن البلدي، الزبدة الطبيعية، زيت الزيتون).
-  6. المكسرات والشاي والقهوة والأعشاب.
-
-إذا لم تكن الصورة تحتوي على طعام أو شراب واضح، اجعل allowed = false واذكر أن الصورة غير واضحة كطعام.
-اكتب الرد باللهجة المصرية العامية الخفيفة والودودة.`;
-
-            const payload = {
-                contents: [
-                    {
-                        role: "user",
-                        parts: [
-                            { text: "افحص الأكلة أو المشروب اللي في الصورة دي وقولي تبع نظام الطيبات للدكتور ضياء العوضي ولا لأ." },
-                            {
-                                inlineData: {
-                                    mimeType: mimeType,
-                                    data: base64ImageData
-                                }
-                            }
-                        ]
-                    }
-                ],
-                systemInstruction: {
-                    parts: [{ text: systemPrompt }]
-                },
-                generationConfig: {
-                    responseMimeType: "application/json",
-                    responseSchema: {
-                        type: "OBJECT",
-                        properties: {
-                            allowed: {
-                                type: "BOOLEAN",
-                                description: "true إذا كانت الأكلة مسموحة في نظام الطيبات، و false إذا كانت ممنوعة"
-                            },
-                            foodName: {
-                                type: "STRING",
-                                description: "اسم الأكلة أو المشروب الظاهر في الصورة بالعربية"
-                            },
-                            reason: {
-                                type: "STRING",
-                                description: "تعليق قصير بأسلوب مصري خفيف يشرح سبب السماح أو المنع حسب نظام الطيبات"
-                            }
-                        },
-                        required: ["allowed", "foodName", "reason"],
-                        propertyOrdering: ["allowed", "foodName", "reason"]
-                    }
-                }
-            };
-
-            try {
-                const result = await fetchWithBackoff(apiUrl, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
-                });
-
-                const responseText = result?.candidates?.[0]?.content?.parts?.[0]?.text;
-                if (!responseText) {
-                    throw new Error("لم يتم استلام نتيجة واضحة من الذكاء الاصطناعي");
-                }
-
-                const parsed = JSON.parse(responseText);
-                if (parsed.allowed) {
-                    setDoctorState('allowed', {
-                        foodName: parsed.foodName,
-                        reason: parsed.reason
-                    });
-                } else {
-                    setDoctorState('forbidden', {
-                        foodName: parsed.foodName,
-                        reason: parsed.reason
-                    });
-                }
-            } catch (error) {
-                console.error("Analysis Error:", error);
-                setDoctorState('forbidden', {
-                    foodName: 'تعذر الفحص',
-                    reason: 'حصلت مشكلة بسيطة في الاتصال أثناء فحص الصورة.. جرب تصوّر الأكلة تاني أو استخدم أزرار التجربة السريعة.'
-                });
-            }
-        }
-    </script>
-</body>
-</html>
+      </footer>
+    </div>
+  );
+}
